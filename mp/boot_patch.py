@@ -3,7 +3,6 @@ import subprocess
 from os import unlink
 from os import name as osname
 from os.path import isfile, isdir
-import logging
 from hashlib import sha1
 from shutil import copyfile, rmtree
 
@@ -43,7 +42,11 @@ class BootPatcher(object):
         legacysar: bool = False,
         progress=None,
         log=stderr,
+        payload_format: str = "legacy",
     ):
+        if payload_format not in {"legacy", "modern"}:
+            raise ValueError(f"Unsupported Magisk payload format: {payload_format}")
+
         self.magiskboot = magiskboot
 
         self.keep_verity = keep_verity
@@ -52,6 +55,7 @@ class BootPatcher(object):
         self.recovery_mode = recovery_mode
         self.legacysar = legacysar
         self.progress = progress
+        self.payload_format = payload_format
 
         self.log = log
 
@@ -93,7 +97,7 @@ class BootPatcher(object):
             creationflags = subprocess.CREATE_NO_WINDOW
         else:
             creationflags = 0
-        logging.info("Run command : \n"+ " ".join(full))
+        print("$ " + " ".join(full), file=self.log)
         ret = subprocess.run(full,
                             stderr=subprocess.STDOUT,
                             stdout=subprocess.PIPE,
@@ -101,10 +105,17 @@ class BootPatcher(object):
                             env=self.env,
                             creationflags=creationflags,
                             )
-        logging.info(ret.stdout.decode(encoding="utf-8"))
-        return ret.returncode, ret.stdout.decode(encoding="utf-8")
+        output = ret.stdout.decode(encoding="utf-8", errors="replace")
+        if output.strip():
+            print(output.rstrip(), file=self.log)
+        return ret.returncode, output
+
+    def __set_progress(self, value: int) -> None:
+        if self.progress is not None and hasattr(self.progress, "set"):
+            self.progress.set(value)
     
     def patch(self, bootimg:str) -> bool:
+        self.__set_progress(0)
         # Check bootimg exist
         if not isfile(bootimg):
             print(langget('boot image does not exist'), file=self.log)
@@ -113,7 +124,7 @@ class BootPatcher(object):
         # Unpack bootimg
         print(langget('unpack boot image'), file=self.log)
         err, ret = self.__execv(["unpack", bootimg])
-        logging.info(ret)
+        self.__set_progress(12)
 
         match err:
             case 0: pass
@@ -164,23 +175,52 @@ class BootPatcher(object):
             rm("config.orig")
         
         print(langget('patch ramdisk'), file=self.log)
+        self.__set_progress(25)
 
-        skip32 = "#"
-        skip64 = "#"
+        cpio_commands = [
+            "cpio",
+            "ramdisk.cpio",
+            f"add 0750 {init} magiskinit",
+            "mkdir 0750 overlay.d",
+            "mkdir 0750 overlay.d/sbin",
+        ]
 
-        if isfile("magisk64"):
-            self.__execv(["compress=xz", "magisk64", "magisk64.xz"])
-            skip64 = ""
-        if isfile("magisk32"):
-            self.__execv(["compress=xz", "magisk32", "magisk32.xz"])
-            skip32 = ""
-        
-        stub = False
-        if isfile("stub.apk"):
-            stub = True
-        
+        if self.payload_format == "modern":
+            if not isfile("magisk") or not isfile("init-ld"):
+                print("! Current Magisk payload is incomplete (magisk/init-ld missing).", file=self.log)
+                return False
+            self.__execv(["compress=xz", "magisk", "magisk.xz"])
+            self.__execv(["compress=xz", "init-ld", "init-ld.xz"])
+            cpio_commands.extend(
+                [
+                    "add 0644 overlay.d/sbin/magisk.xz magisk.xz",
+                    "add 0644 overlay.d/sbin/init-ld.xz init-ld.xz",
+                ]
+            )
+        else:
+            skip32 = "#"
+            skip64 = "#"
+            if isfile("magisk64"):
+                self.__execv(["compress=xz", "magisk64", "magisk64.xz"])
+                skip64 = ""
+            if isfile("magisk32"):
+                self.__execv(["compress=xz", "magisk32", "magisk32.xz"])
+                skip32 = ""
+            if skip32 and skip64:
+                print("! Legacy Magisk payload is missing magisk32 and magisk64.", file=self.log)
+                return False
+            cpio_commands.extend(
+                [
+                    f"{skip32} add 0644 overlay.d/sbin/magisk32.xz magisk32.xz",
+                    f"{skip64} add 0644 overlay.d/sbin/magisk64.xz magisk64.xz",
+                ]
+            )
+
+        stub = isfile("stub.apk") and self.payload_format == "legacy"
         if stub:
             self.__execv(["compress=xz", "stub.apk", "stub.xz"])
+            cpio_commands.append("add 0644 overlay.d/sbin/stub.xz stub.xz")
+
         with open("config", 'w') as config:
             config.write(
                 f"KEEPVERITY={self.env['KEEPVERITY']}" + "\n" +
@@ -189,24 +229,29 @@ class BootPatcher(object):
             if sha != "":
                 config.write(f"SHA1={sha}\n")
         
-        err, _ = self.__execv([
-            "cpio", "ramdisk.cpio",
-            f"add 0750 {init} magiskinit",
-            "mkdir 0750 overlay.d",
-            "mkdir 0750 overlay.d/sbin",
-            f"{skip32} add 0644 overlay.d/sbin/magisk32.xz magisk32.xz",
-            f"{skip64} add 0644 overlay.d/sbin/magisk64.xz magisk64.xz",
-            "add 0644 overlay.d/sbin/stub.xz stub.xz" if stub else "",
-            "patch",
-            f"{skip_backup} backup ramdisk.cpio.orig",
-            "mkdir 000 .backup",
-            "add 000 .backup/.magisk config",
-        ])
+        cpio_commands.extend(
+            [
+                "patch",
+                f"{skip_backup} backup ramdisk.cpio.orig",
+                "mkdir 000 .backup",
+                "add 000 .backup/.magisk config",
+            ]
+        )
+        err, _ = self.__execv(cpio_commands)
         if err != 0:
             print(langget('unable to patch ramdisk'), file=self.log)
             return False
+        self.__set_progress(60)
         
-        rm("ramdisk.cpio.orig", "config", "magisk32.xz", "magisk64.xz", "stub.xz")
+        rm(
+            "ramdisk.cpio.orig",
+            "config",
+            "magisk32.xz",
+            "magisk64.xz",
+            "magisk.xz",
+            "init-ld.xz",
+            "stub.xz",
+        )
         
         for dt in "dtb", "kernel_dtb", "extra":
             if isfile(dt):
@@ -245,6 +290,7 @@ class BootPatcher(object):
             if not patchedkernel: rm("kernel")
 
         print(langget('repack boot image'), file=self.log)
+        self.__set_progress(90)
         err, _ = self.__execv([
             "repack", bootimg
         ])
@@ -253,12 +299,22 @@ class BootPatcher(object):
             return False
 
         self.cleanup()
+        self.__set_progress(100)
         print(langget('done'), file=self.log)
         return True
 
     def cleanup(self):
         rmlist = [
-        "magisk32", "magisk32.xz", "magisk64", "magisk64.xz", "magiskinit", "stub.apk"
+            "magisk32",
+            "magisk32.xz",
+            "magisk64",
+            "magisk64.xz",
+            "magisk",
+            "magisk.xz",
+            "init-ld",
+            "init-ld.xz",
+            "magiskinit",
+            "stub.apk",
         ]
         rm(*rmlist)
         print(langget('cleanup'), file=self.log)
