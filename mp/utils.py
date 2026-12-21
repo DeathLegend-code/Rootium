@@ -6,6 +6,7 @@ import zipfile
 from multiprocessing.dummy import DummyProcess
 import platform
 from os import chmod
+from pathlib import Path
 
 from .lang import Language, langget
 
@@ -150,56 +151,109 @@ def thdownloadFile(*args):
     dp = DummyProcess(target=downloadFile, args=[*args, ])
     dp.start()
 
-def parseMagiskApk(apk: str, arch:["arm64", "arm", "x86", "x86_64"]="arm64", log=stderr):
+def parseMagiskApk(
+    apk: str,
+    arch: str = "arm64",
+    log=stderr,
+) -> str:
+    """Extract patching payloads from either legacy or current Magisk APKs.
+
+    Older releases contain separate ``libmagisk32.so``/``libmagisk64.so``
+    files. Current releases use ``libmagisk.so`` and ``libinit-ld.so`` instead.
+    The returned format tells :class:`BootPatcher` which ramdisk layout to use.
     """
-    This function will extract useful file from magisk.apk
-    """
-    def archconv(a):
-        ret = a
-        match a:
-            case "arm64":
-                ret = "arm64-v8a"
-            case "arm":
-                ret = "armeabi-v7a"
-        return ret
-    
-    def archto32(a):
-        ret = a
-        match a:
-            case "arm64-v8a":
-                ret = "armeabi-v7a"
-            case "x86_64":
-                ret = "x86"
-        return ret
+    abi_by_arch = {
+        "arm64": "arm64-v8a",
+        "arm": "armeabi-v7a",
+        "x86_64": "x86_64",
+        "x86": "x86",
+    }
+    if arch not in abi_by_arch:
+        raise ValueError(f"Unsupported Android architecture: {arch}")
 
-    def saveto(bytes, path):
-        with open(path, 'wb') as f:
-            f.write(bytes)
+    def save_member(archive: zipfile.ZipFile, member: str, destination: str) -> None:
+        output = Path(destination)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("wb") as target:
+            target.write(archive.read(member))
 
-    print(langget('start decompress needed'), file=log)
-    arch = archconv(arch)
-    os, _, p = retTypeAndMachine()
-    pp = "x86_64"
-    if p == "aarch64":
-        pp = "arm64-v8a"
-    elif p == "arm":
-        pp = "armeabi-v7a"
-    with zipfile.ZipFile(apk) as z:
-        for l in z.filelist:
-            # 26.0+
-            if "stub.apk" in l.filename:
-                saveto(z.read(l), "stub.apk")
-            # Save a platform magiskboot into bin if linux
-            if os!='windows' and osname !='nt':
-                if f"lib/{pp}/libmagiskboot.so" in l.filename:
-                    saveto(z.read(l), "bin/magiskboot")
-                    chmod("bin/magiskboot", 0o755)
+    print(langget("start decompress needed"), file=log)
+    selected_abi = abi_by_arch[arch]
+    host_os, _, host_arch = retTypeAndMachine()
 
-            if f"lib/{arch}/libmagiskinit.so" in l.filename:
-                saveto(z.read(f"lib/{archto32(arch)}/libmagisk32.so"), "magisk32")
-                if arch in ["arm64-v8a", "x86_64"]:
-                    saveto(z.read(f"lib/{arch}/libmagisk64.so"), "magisk64")
-                saveto(z.read(f"lib/{arch}/libmagiskinit.so"), "magiskinit")
+    with zipfile.ZipFile(apk) as archive:
+        members = set(archive.namelist())
+        init_member = f"lib/{selected_abi}/libmagiskinit.so"
+        if init_member not in members:
+            raise ValueError(
+                f"This Magisk APK does not contain the selected architecture ({arch}). "
+                f"Missing: {init_member}"
+            )
+
+        save_member(archive, init_member, "magiskinit")
+
+        modern_members = (
+            f"lib/{selected_abi}/libmagisk.so",
+            f"lib/{selected_abi}/libinit-ld.so",
+        )
+        if all(member in members for member in modern_members):
+            save_member(archive, modern_members[0], "magisk")
+            save_member(archive, modern_members[1], "init-ld")
+            payload_format = "modern"
+            print("- Detected current Magisk payload format.", file=log)
+        else:
+            abi32_by_abi = {
+                "arm64-v8a": "armeabi-v7a",
+                "armeabi-v7a": "armeabi-v7a",
+                "x86_64": "x86",
+                "x86": "x86",
+            }
+            abi64_by_abi = {
+                "arm64-v8a": "arm64-v8a",
+                "x86_64": "x86_64",
+            }
+            extracted_legacy_payload = False
+
+            member32 = f"lib/{abi32_by_abi[selected_abi]}/libmagisk32.so"
+            if member32 in members:
+                save_member(archive, member32, "magisk32")
+                extracted_legacy_payload = True
+
+            abi64 = abi64_by_abi.get(selected_abi)
+            if abi64:
+                member64 = f"lib/{abi64}/libmagisk64.so"
+                if member64 in members:
+                    save_member(archive, member64, "magisk64")
+                    extracted_legacy_payload = True
+
+            if not extracted_legacy_payload:
+                raise ValueError(
+                    f"Magisk APK has no supported patch payload for {arch}. "
+                    "Expected libmagisk.so + libinit-ld.so or legacy libmagisk32/64.so."
+                )
+            payload_format = "legacy"
+            print("- Detected legacy Magisk payload format.", file=log)
+
+        stub_member = next(
+            (name for name in members if name.endswith("/stub.apk") or name == "stub.apk"),
+            None,
+        )
+        if stub_member:
+            save_member(archive, stub_member, "stub.apk")
+
+        if host_os == "linux":
+            host_abi = {
+                "aarch64": "arm64-v8a",
+                "arm": "armeabi-v7a",
+                "x86_64": "x86_64",
+                "x86": "x86",
+            }.get(host_arch)
+            magiskboot_member = f"lib/{host_abi}/libmagiskboot.so" if host_abi else None
+            if magiskboot_member and magiskboot_member in members:
+                save_member(archive, magiskboot_member, "bin/magiskboot")
+                chmod("bin/magiskboot", 0o755)
+
+    return payload_format
 
 if __name__ == '__main__':
     print(getReleaseList(url=DELTA_MAGISK_API_URL))
