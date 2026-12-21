@@ -1,0 +1,51 @@
+NOTICE
+
+Rootium
+Copyright 2026 deTOKC Group
+
+Original project
+
+Rootium is based on the original Magisk_patcher project.
+
+Original project: Magisk_patcher
+Original author: affggh
+Original repository:
+https://github.com/affggh/Magisk_patcher
+
+The original project's root LICENSE file and GitHub repository metadata identify Apache License 2.0 (Apache-2.0) as its license.
+
+Repository:
+https://github.com/affggh/Magisk_patcher
+
+License information
+
+The original source code also contains a GPLv3 license identifier in its application code.
+
+This appears to conflict with the Apache-2.0 license declaration in the original repository's root LICENSE file.
+
+Rootium retains attribution to the original project and does not claim ownership of the original author's work.
+
+The licensing status of the original project should be verified against the copyright holder's intentions.
+
+Modifications
+
+Rootium is a modified version of the original project.
+
+Modifications include:
+
+- Cross-platform graphical user interface.
+- Russian and English localization.
+- Automatic Magisk release detection and downloading.
+- Proxy and GitHub mirror support.
+- Additional patching options.
+- User interface and workflow improvements.
+
+Third-party components
+
+Third-party software retains its respective copyright and licensing terms.
+
+See the corresponding upstream repositories and license files for details.
+
+---
+
+This NOTICE is provided for attribution and informational purposes. It does not replace, modify, or override any applicable license.
