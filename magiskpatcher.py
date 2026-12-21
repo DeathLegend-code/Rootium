@@ -1,12 +1,7 @@
 from mp.ui import *
 
-# For pyinstaller
-try:
-    from mp import splash
-except: pass
-
 if __name__ == '__main__':
-    root = MagiskPatcherUI()
+    root = MagiskPatcherUI(show_splash=True)
     root.title(TITLE)
     root.geometry("%dx%d" % (WIDTH, HEIGHT))
 
