@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import customtkinter as ctk
+from math import sin
+from time import monotonic
+from tkinter import TclError
 
 
 def close_packaged_splash() -> None:
@@ -26,7 +29,8 @@ class RootiumSplash(ctk.CTkFrame):
     def __init__(self, parent: ctk.CTk, version: str) -> None:
         super().__init__(parent)
         self._closed = False
-        self._progress = 0.0
+        self._animation_id: str | None = None
+        self._animation_started = monotonic()
 
         self.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.lift()
@@ -42,14 +46,17 @@ class RootiumSplash(ctk.CTkFrame):
             corner_radius=17,
             fg_color=("#1769E0", "#2878E8"),
         )
+        self.logo = logo
         logo.grid(row=0, column=0, pady=(28, 3))
         logo.grid_propagate(False)
-        ctk.CTkLabel(
+        self._logo_font = ctk.CTkFont(size=34, weight="bold")
+        self.logo_label = ctk.CTkLabel(
             logo,
             text="R",
-            font=ctk.CTkFont(size=34, weight="bold"),
+            font=self._logo_font,
             text_color="white",
-        ).place(relx=0.5, rely=0.45, anchor="center")
+        )
+        self.logo_label.place(relx=0.5, rely=0.45, anchor="center")
 
         ctk.CTkLabel(
             self,
@@ -87,12 +94,25 @@ class RootiumSplash(ctk.CTkFrame):
         self._animate()
 
     def _animate(self) -> None:
+        self._animation_id = None
         if self._closed or not self.winfo_exists():
             return
-        self._progress = (self._progress + 0.055) % 0.78
-        self.progressbar.set(0.1 + self._progress)
-        self.after(45, self._animate)
+        phase = (monotonic() - self._animation_started) * 4
+        wave = (sin(phase) + 1) / 2
+        self.progressbar.set(0.12 + wave * 0.76)
+
+        pulse = (sin(phase * 1.35) + 1) / 2
+        logo_size = int(56 + pulse * 4)
+        self.logo.configure(width=logo_size, height=logo_size, corner_radius=15 + pulse * 3)
+        self._logo_font.configure(size=int(32 + pulse * 3))
+        self._animation_id = self.after(30, self._animate)
 
     def destroy(self) -> None:
         self._closed = True
+        if self._animation_id is not None:
+            try:
+                self.after_cancel(self._animation_id)
+            except TclError:
+                pass
+            self._animation_id = None
         super().destroy()
