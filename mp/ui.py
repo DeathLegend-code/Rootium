@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import ctypes
-import json
 import logging
 import os
 import os.path as op
 import queue
 import threading
 import traceback
-import urllib.request
 import webbrowser
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -26,7 +24,7 @@ from .lang import Language
 from .splash import RootiumSplash, close_packaged_splash
 
 
-VERSION = "Candidate-Release v1"
+VERSION = "Candidate-release v2"
 AUTHOR = "deTOKC Group (Telegram -@ECEHEH)"
 TITLE = f"Rootium {VERSION} by {AUTHOR}"
 WIDTH = 1220
@@ -86,6 +84,9 @@ UI_COPY = {
         "open_log": "Открыть лог",
         "download_subtitle": "Выберите локальный APK или загрузите релиз Magisk.",
         "download_hint": "Источники и параметры загрузки",
+        "magisk_source": "Источник Magisk",
+        "download_latest_source": "Скачать последнюю версию",
+        "confirm_download_source": "Скачать последний APK из выбранного источника?",
         "list_hint": "Выберите версию, чтобы использовать её для патча.",
         "about_subtitle": "Информация о приложении и его окружении.",
         "ready": "Готово к работе",
@@ -113,6 +114,9 @@ UI_COPY = {
         "open_log": "Open log",
         "download_subtitle": "Choose a local APK or download a Magisk release.",
         "download_hint": "Download sources and preferences",
+        "magisk_source": "Magisk source",
+        "download_latest_source": "Download latest release",
+        "confirm_download_source": "Download the latest APK from the selected source?",
         "list_hint": "Choose a version to use for patching.",
         "about_subtitle": "Application and environment information.",
         "ready": "Ready",
@@ -167,6 +171,8 @@ class MagiskPatcherUI(ctk.CTk):
         self.magisk_list: list[ctk.CTkRadioButton] = []
         self._startup_splash: RootiumSplash | None = None
         self._startup_after_id: str | None = None
+        self._page_animation_id: str | None = None
+        self._page_animation_frame: ctk.CTkFrame | None = None
 
         self.lang = ctk.StringVar(value=Language.select)
         self.lang_dict = getattr(Language, self.lang.get(), Language.ru_RU)
@@ -181,6 +187,8 @@ class MagiskPatcherUI(ctk.CTk):
         self.legacysar = ctk.BooleanVar(value=False)
         self.progress = ctk.DoubleVar(value=0)
         self.progress_text = ctk.StringVar(value="0%")
+        self._progress_target = 0.0
+        self._progress_animation_id: str | None = None
         self.status_text = ctk.StringVar(value=self.copy("ready"))
         self.loglevel = ctk.IntVar(value=logging.INFO)
 
@@ -190,7 +198,7 @@ class MagiskPatcherUI(ctk.CTk):
         self.mirror = ctk.StringVar(value="")
         self.isjsdelivr = ctk.BooleanVar(value=True)
         self.uselocal = ctk.BooleanVar(value=True)
-        self.usedeltamagisk = ctk.BooleanVar(value=False)
+        self.magisk_source = ctk.StringVar(value="Magisk")
 
         self._progress_proxy = _ProgressProxy(self)
         self.log_path = Path.cwd() / "logs" / "rootium.log"
@@ -351,12 +359,29 @@ class MagiskPatcherUI(ctk.CTk):
                 widget.configure(state="disabled" if busy else "normal")
 
     def _set_progress(self, value: float) -> None:
-        percent = max(0.0, min(100.0, float(value)))
-        self.progress.set(percent)
-        self.progress_text.set(f"{percent:.0f}%")
+        self._progress_target = max(0.0, min(100.0, float(value)))
+        if self._progress_animation_id is None and not self._closed:
+            self._progress_animation_id = self.after(16, self._animate_progress)
+
+    def _animate_progress(self) -> None:
+        self._progress_animation_id = None
+        if self._closed:
+            return
+
+        current = self.progress.get()
+        distance = self._progress_target - current
+        if abs(distance) < 0.2:
+            current = self._progress_target
+        else:
+            current += distance * 0.3
+
+        self.progress.set(current)
+        self.progress_text.set(f"{current:.0f}%")
         progressbar = getattr(self, "progressbar", None)
         if progressbar is not None and progressbar.winfo_exists():
-            progressbar.set(percent / 100)
+            progressbar.set(current / 100)
+        if current != self._progress_target:
+            self._progress_animation_id = self.after(16, self._animate_progress)
 
     def _log_environment(self) -> None:
         print("— Rootium session", file=self)
@@ -370,6 +395,7 @@ class MagiskPatcherUI(ctk.CTk):
             print("Linux uses magiskboot extracted from the selected Magisk APK.", file=self)
 
     def _build_widgets(self) -> None:
+        self._cancel_page_animation()
         for child in self.winfo_children():
             if child is not self._startup_splash:
                 child.destroy()
@@ -687,7 +713,7 @@ class MagiskPatcherUI(ctk.CTk):
         settings_body.grid_columnconfigure(0, weight=1)
         self.download_latest_button = ctk.CTkButton(
             settings_body,
-            text=self.langget("download latest magisk"),
+            text=self.copy("download_latest_source"),
             height=40,
             corner_radius=9,
             font=ctk.CTkFont(size=12, weight="bold"),
@@ -696,6 +722,23 @@ class MagiskPatcherUI(ctk.CTk):
         self.download_latest_button.grid(row=0, column=0, sticky="ew", pady=(0, 12))
         self._busy_widgets.append(self.download_latest_button)
 
+        ctk.CTkLabel(
+            settings_body,
+            text=self.copy("magisk_source"),
+            font=ctk.CTkFont(size=11, weight="bold"),
+            anchor="w",
+        ).grid(row=1, column=0, sticky="w", pady=(0, 5))
+        self.source_menu = ctk.CTkOptionMenu(
+            settings_body,
+            variable=self.magisk_source,
+            values=["Magisk", "KitsuneMagisk Next"],
+            command=self._on_source_change,
+            height=34,
+            corner_radius=8,
+            dynamic_resizing=False,
+        )
+        self.source_menu.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+
         self.proxy_switch = ctk.CTkSwitch(
             settings_body,
             text=self.langget("use proxy"),
@@ -703,7 +746,7 @@ class MagiskPatcherUI(ctk.CTk):
             command=self._sync_download_options,
             font=ctk.CTkFont(size=12),
         )
-        self.proxy_switch.grid(row=1, column=0, sticky="w", pady=(2, 5))
+        self.proxy_switch.grid(row=3, column=0, sticky="w", pady=(2, 5))
         self.download_proxy_url = ctk.CTkEntry(
             settings_body,
             textvariable=self.proxy,
@@ -711,7 +754,7 @@ class MagiskPatcherUI(ctk.CTk):
             height=34,
             corner_radius=8,
         )
-        self.download_proxy_url.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        self.download_proxy_url.grid(row=4, column=0, sticky="ew", pady=(0, 10))
 
         self.mirror_switch = ctk.CTkSwitch(
             settings_body,
@@ -720,7 +763,7 @@ class MagiskPatcherUI(ctk.CTk):
             command=self._sync_download_options,
             font=ctk.CTkFont(size=12),
         )
-        self.mirror_switch.grid(row=3, column=0, sticky="w", pady=(2, 5))
+        self.mirror_switch.grid(row=5, column=0, sticky="w", pady=(2, 5))
         self.download_mirror_entry = ctk.CTkEntry(
             settings_body,
             textvariable=self.mirror,
@@ -728,14 +771,14 @@ class MagiskPatcherUI(ctk.CTk):
             height=34,
             corner_radius=8,
         )
-        self.download_mirror_entry.grid(row=4, column=0, sticky="ew", pady=(0, 10))
+        self.download_mirror_entry.grid(row=6, column=0, sticky="ew", pady=(0, 10))
 
         ctk.CTkSwitch(
             settings_body,
             text=self.langget("use jsdelivr"),
             variable=self.isjsdelivr,
             font=ctk.CTkFont(size=12),
-        ).grid(row=5, column=0, sticky="w", pady=5)
+        ).grid(row=7, column=0, sticky="w", pady=5)
         self.local_switch = ctk.CTkSwitch(
             settings_body,
             text=self.langget("use local file"),
@@ -743,14 +786,7 @@ class MagiskPatcherUI(ctk.CTk):
             command=self._sync_download_options,
             font=ctk.CTkFont(size=12),
         )
-        self.local_switch.grid(row=6, column=0, sticky="w", pady=5)
-        self.delta_switch = ctk.CTkSwitch(
-            settings_body,
-            text=self.langget("use delta magisk"),
-            variable=self.usedeltamagisk,
-            font=ctk.CTkFont(size=12),
-        )
-        self.delta_switch.grid(row=7, column=0, sticky="w", pady=5)
+        self.local_switch.grid(row=8, column=0, sticky="w", pady=5)
 
         self.refresh_magisk_button = ctk.CTkButton(
             settings_body,
@@ -762,7 +798,7 @@ class MagiskPatcherUI(ctk.CTk):
             hover_color=("#DDE4EE", "#354155"),
             command=self.refresh_magisk,
         )
-        self.refresh_magisk_button.grid(row=8, column=0, sticky="ew", pady=(12, 0))
+        self.refresh_magisk_button.grid(row=9, column=0, sticky="ew", pady=(12, 0))
         self._busy_widgets.append(self.refresh_magisk_button)
         settings_card.grid(row=1, column=0, sticky="nsew", padx=(0, 12))
 
@@ -881,10 +917,6 @@ class MagiskPatcherUI(ctk.CTk):
             self.download_mirror_entry.grid()
         else:
             self.download_mirror_entry.grid_remove()
-        if self.uselocal.get():
-            self.delta_switch.grid_remove()
-        else:
-            self.delta_switch.grid()
 
     def _select_magisk(self, name: str) -> None:
         apk_path = self._prebuilt_dir / name
@@ -1020,9 +1052,7 @@ class MagiskPatcherUI(ctk.CTk):
             self.status_text.set(self.copy("versions_updated"))
             return
 
-        release_url = (
-            utils.DELTA_MAGISK_API_URL if self.usedeltamagisk.get() else utils.DEFAULT_MAGISK_API_URL
-        )
+        release_url = self._release_api_url()
         use_proxy = self.isproxy.get()
         proxy_address = self.proxy.get()
         use_jsdelivr = self.isjsdelivr.get()
@@ -1043,45 +1073,65 @@ class MagiskPatcherUI(ctk.CTk):
 
         self._run_background(self.langget("refresh magisk list"), fetch, updated)
 
+    def _release_api_url(self) -> str:
+        sources = {
+            "Magisk": utils.DEFAULT_MAGISK_API_URL,
+            "KitsuneMagisk Next": utils.KITSUNE_MAGISK_API_URL,
+        }
+        return sources.get(self.magisk_source.get(), utils.DEFAULT_MAGISK_API_URL)
+
+    def _on_source_change(self, source: str) -> None:
+        self.magisk_source.set(source)
+        self.uselocal.set(False)
+        self.magisk_select_int.set("")
+        self.magisk_select.set(self.langget("magisk is not select"))
+        self._sync_download_options()
+        self.refresh_magisk()
+
     def download_latest_magisk(self) -> None:
+        source = self.magisk_source.get()
+        source_url = self._release_api_url()
+        use_proxy = self.isproxy.get()
+        proxy_address = self.proxy.get()
+        use_jsdelivr = self.isjsdelivr.get()
+        use_mirror = self.ismirror.get() and not use_jsdelivr and bool(self.mirror.get().strip())
+        mirror_url = self.mirror.get().strip().rstrip("/")
+        download_error = self.copy("download_failed")
         if not messagebox.askyesno(
-            "Rootium", self.langget("confirm download magisk"), parent=self
+            "Rootium",
+            f"{self.copy('confirm_download_source')}\n\n{source}",
+            parent=self,
         ):
             return
 
         def download() -> str:
-            print("- Запрос информации о последнем релизе Magisk…", file=self)
-            url = "https://api.github.com/repos/topjohnwu/Magisk/releases/latest"
-            request = urllib.request.Request(url, headers={"User-Agent": "Rootium-Patcher"})
-            with urllib.request.urlopen(request, timeout=20) as response:
-                data = json.loads(response.read().decode("utf-8"))
-
-            apk_asset = next(
-                (
-                    asset
-                    for asset in data.get("assets", [])
-                    if asset.get("name", "").startswith("Magisk-v")
-                    and asset.get("name", "").lower().endswith(".apk")
-                    and "debug" not in asset.get("name", "").lower()
-                    and "delta" not in asset.get("name", "").lower()
-                ),
-                None,
+            print(f"- Requesting latest {source} release…", file=self)
+            releases = utils.getReleaseList(
+                url=source_url,
+                isproxy=use_proxy,
+                proxyaddr=proxy_address,
+                isjsdelivr=use_jsdelivr,
+                log=self,
             )
-            if not apk_asset:
-                raise RuntimeError("Suitable Magisk APK was not found in the latest release.")
+            if not releases:
+                raise RuntimeError(f"No suitable APK releases found for {source}.")
 
-            name = apk_asset["name"]
+            name, download_url = next(iter(releases.items()))
+            if use_mirror:
+                download_url = download_url.replace("https://github.com", mirror_url, 1)
             self._prebuilt_dir.mkdir(parents=True, exist_ok=True)
             target = self._prebuilt_dir / name
-            print(f"- Начало скачивания: {name}", file=self)
-
-            def report_progress(block_number: int, block_size: int, total_size: int) -> None:
-                if total_size > 0:
-                    self._progress_proxy.set(min(100, block_number * block_size * 100 / total_size))
-
-            urllib.request.urlretrieve(apk_asset["browser_download_url"], target, report_progress)
-            self._progress_proxy.set(100)
-            print(f"- Успешно скачано: {name}", file=self)
+            success = utils.downloadFile(
+                download_url,
+                str(target),
+                use_proxy,
+                proxy_address,
+                self._progress_proxy,
+                self,
+            )
+            if not success:
+                raise RuntimeError(download_error)
+            print(f"- Downloaded {source}: {name}", file=self)
             return name
 
         def downloaded(name: str) -> None:
@@ -1131,17 +1181,57 @@ class MagiskPatcherUI(ctk.CTk):
         }
         if name not in pages:
             return
+
+        target_frame = pages[name]
+        if name == self._active_page and target_frame.winfo_manager() == "place":
+            return
+
+        self._cancel_page_animation()
+        for frame in pages.values():
+            frame.place_forget()
         self._active_page = name
-        for page_name, frame in pages.items():
-            if page_name == name:
-                frame.grid(row=0, column=0, sticky="nsew")
-            else:
-                frame.grid_forget()
+        target_frame.place(relx=0.045, rely=0, relwidth=1, relheight=1)
+        self._page_animation_frame = target_frame
+
         for page_name, button in self.nav_buttons.items():
             button.configure(
                 fg_color=("#DCE8FA", "#263B5B") if page_name == name else "transparent",
                 text_color=("#1458B8", "#8AB8FF") if page_name == name else ("#384357", "#D2D9E5"),
             )
+
+        animation_started = monotonic()
+        animation_duration = 0.22
+
+        def animate_page() -> None:
+            if self._closed or not target_frame.winfo_exists():
+                self._page_animation_id = None
+                self._page_animation_frame = None
+                return
+            progress = min(1.0, (monotonic() - animation_started) / animation_duration)
+            eased = 1 - (1 - progress) ** 3
+            target_frame.place_configure(relx=0.045 * (1 - eased))
+            if progress < 1:
+                self._page_animation_id = self.after(16, animate_page)
+            else:
+                target_frame.place_configure(relx=0)
+                self._page_animation_id = None
+                self._page_animation_frame = None
+
+        self._page_animation_id = self.after(16, animate_page)
+
+    def _cancel_page_animation(self) -> None:
+        if self._page_animation_id is not None:
+            try:
+                self.after_cancel(self._page_animation_id)
+            except Exception:
+                pass
+            self._page_animation_id = None
+        if self._page_animation_frame is not None:
+            try:
+                self._page_animation_frame.place_forget()
+            except Exception:
+                pass
+            self._page_animation_frame = None
 
     def change_frame_patcher(self) -> None:
         self._show_page("patcher")
@@ -1172,6 +1262,13 @@ class MagiskPatcherUI(ctk.CTk):
 
     def _on_close(self) -> None:
         self._closed = True
+        self._cancel_page_animation()
+        if self._progress_animation_id is not None:
+            try:
+                self.after_cancel(self._progress_animation_id)
+            except Exception:
+                pass
+            self._progress_animation_id = None
         if self._startup_after_id is not None:
             try:
                 self.after_cancel(self._startup_after_id)
