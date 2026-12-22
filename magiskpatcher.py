@@ -2,8 +2,6 @@ from mp.ui import *
 
 if __name__ == '__main__':
     root = MagiskPatcherUI(show_splash=True)
-    root.title(TITLE)
-    root.geometry("%dx%d" % (WIDTH, HEIGHT))
 
     # Fix high dpi
     if osname == 'nt':
@@ -14,6 +12,8 @@ if __name__ == '__main__':
         root.tk.call('tk', 'scaling', scalefactor/75)
 
     root.update()
+    # Keep the compact loading window centered.  The main window is sized and
+    # centered by MagiskPatcherUI after the splash finishes.
     centerWindow(root)
     #ctk.set_window_scaling(1.25)
 
