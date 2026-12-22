@@ -7,11 +7,12 @@ from multiprocessing.dummy import DummyProcess
 import platform
 from os import chmod
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .lang import Language, langget
 
 DEFAULT_MAGISK_API_URL = "https://api.github.com/repos/topjohnwu/Magisk/releases"
-DELTA_MAGISK_API_URL = "https://api.github.com/repos/HuskyDG/magisk-files/releases"
+KITSUNE_MAGISK_API_URL = "https://api.github.com/repos/Jordan231111/KitsuneMagisk/releases"
 
 def retTypeAndMachine():
     # Detect machine and ostype
@@ -51,43 +52,75 @@ def runcmd(cmd):
     return (ret.returncode, ret.stdout.decode('utf-8'))
 
 def getReleaseList(url: str = DEFAULT_MAGISK_API_URL, isproxy: bool=False, proxyaddr: str="127.0.0.1:7890", isjsdelivr:bool=True, log=stderr):
-    buf = url.split('/')
-    user = buf[-3]
-    repo = buf[-2]
+    path_parts = [part for part in urlparse(url).path.split("/") if part]
+    if len(path_parts) < 4 or path_parts[0].lower() != "repos":
+        raise ValueError(f"Not a GitHub releases API URL: {url}")
+    user, repo = path_parts[1:3]
+    repository = f"{user}/{repo}".lower()
 
     proxies = {
-        'http': f"{proxyaddr}",
-        'https': f"{proxyaddr}",
+        "http": proxyaddr,
+        "https": proxyaddr,
     }
-    r = requests.get(url,
-                     proxies=proxies if isproxy else None,
-                     timeout=3)
+    r = requests.get(
+        url,
+        headers={"User-Agent": "Rootium-Magisk-Patcher"},
+        proxies=proxies if isproxy else None,
+        timeout=(5, 20),
+    )
     if not r.ok:
-        print(langget('get version faild, please check net or add proxy'), file=log)
+        print(langget("get version faild, please check net or add proxy"), file=log)
         return {}
     data = r.json()
-    dlink = {}
+    if not isinstance(data, list):
+        print("GitHub returned an unexpected releases response.", file=log)
+        return {}
 
-    if url == DEFAULT_MAGISK_API_URL:
-        for i in data:
-            tag_name = i['tag_name']
-            for j in i['assets']:
-                if j['name'].startswith("Magisk") and j['name'].endswith(r".apk"):
-                    if "Manager" in j['name']: continue # skip magisk manager apk
-                    if isjsdelivr:
-                        dlink.update({j['name'] : magiskTag2jsdelivr(user, repo, tag_name, j['name'])})
-                    else:
-                        dlink.update({j['name'] : j['browser_download_url']})
-    else: # maybe delta magisk
-        for i in data:
-            tag_name = i['tag_name']
-            for j in i['assets']:
-                if j['name'].endswith(r".apk") and j['name'].startswith('app'):
-                    if isjsdelivr:
-                        dlink.update({tag_name + j['name'].lstrip('app') : magiskTag2jsdelivr(user, repo, tag_name, j['name'])})
-                    else:
-                        dlink.update({tag_name + j['name'].lstrip('app') : j['browser_download_url']})
-    return dlink
+    releases: dict[str, str] = {}
+    is_official_magisk = repository == "topjohnwu/magisk"
+
+    for release in data:
+        if not isinstance(release, dict):
+            continue
+        tag_name = str(release.get("tag_name") or "").strip()
+        if not tag_name:
+            continue
+
+        for asset in release.get("assets") or []:
+            if not isinstance(asset, dict):
+                continue
+            asset_name = str(asset.get("name") or "")
+            lowered_name = asset_name.lower()
+            download_url = asset.get("browser_download_url")
+            if not download_url or not lowered_name.endswith(".apk"):
+                continue
+            if any(marker in lowered_name for marker in ("debug", "manager", "stub")):
+                continue
+
+            if is_official_magisk:
+                if not asset_name.startswith("Magisk"):
+                    continue
+                display_name = asset_name
+            elif repository == "jordan231111/kitsunemagisk":
+                # Kitsune commonly publishes app-release.apk; some releases
+                # may use a Magisk-vX.apk name instead. Keep either release APK.
+                if not lowered_name.startswith(("app", "magisk")):
+                    continue
+                display_name = f"Kitsune-{tag_name}-{asset_name}"
+            else:
+                display_name = asset_name
+                if display_name in releases:
+                    display_name = f"{tag_name}-{asset_name}"
+
+            # jsDelivr mirrors the official Magisk files repository.
+            # Kitsune APKs are GitHub release assets, so keep their real asset URL.
+            if isjsdelivr and repository != "jordan231111/kitsunemagisk":
+                asset_url = magiskTag2jsdelivr(user, repo, tag_name, asset_name)
+            else:
+                asset_url = download_url
+            releases[display_name] = asset_url
+
+    return releases
 
 def magiskTag2jsdelivr(user, repo, tag, fname):
     '''
@@ -118,33 +151,44 @@ def convertVercode2Ver(value: str) -> str:
 
 def downloadFile(url: str, to: str, isproxy: bool = False, proxy:str="127.0.0.1:7890", progress=None, log=stderr):
     """
-    Can accept a ttk.ProgressBar as progress
+    Stream a release asset to disk and report progress when content length exists.
     """
-    proxies = {
-        'http': proxy,
-        'https': proxy,
-    }
-    p = lambda now, total: int((now/total)*100)
+    proxies = {"http": proxy, "https": proxy}
     chunk_size = 10240
+    target = Path(to)
+    temporary_target = target.with_name(target.name + ".part")
+    target.parent.mkdir(parents=True, exist_ok=True)
+
     try:
-        r = requests.get(url, stream=True, allow_redirects=True,
-                         proxies=proxies if isproxy else None)
-    except:
-        print(langget('internet connect faild or cannot connect target url'), file=log)
+        with requests.get(
+            url,
+            stream=True,
+            allow_redirects=True,
+            proxies=proxies if isproxy else None,
+            timeout=(10, 120),
+        ) as response:
+            response.raise_for_status()
+            total_size = int(response.headers.get("content-length", 0) or 0)
+            downloaded = 0
+            print(f"- {langget('start download')} [{url}] -> [{target}]", file=log)
+            with temporary_target.open("wb") as output:
+                for chunk in response.iter_content(chunk_size=chunk_size):
+                    if not chunk:
+                        continue
+                    output.write(chunk)
+                    downloaded += len(chunk)
+                    if progress is not None and total_size > 0:
+                        progress.set(min(100, downloaded * 100 / total_size))
+        temporary_target.replace(target)
+    except (requests.RequestException, OSError, ValueError) as error:
+        temporary_target.unlink(missing_ok=True)
+        print(langget("internet connect faild or cannot connect target url"), file=log)
+        print(f"Download error: {error}", file=log)
         return False
-    print(f"- {langget('start download')}[{url}] -> [{to}]", file=log)
-    total_size = int(r.headers['content-length'])
-    now = 0
-    with open(to, 'wb') as f:
-        for chunk in r.iter_content(chunk_size=chunk_size):
-            if chunk:
-                before = now
-                f.write(chunk)
-                now += chunk_size
-                if now > before:
-                    progress.set(p(now, total_size))
-    print(langget('download complete'), file=log)
-    progress.set(0)
+
+    print(langget("download complete"), file=log)
+    if progress is not None:
+        progress.set(100)
     return True
 
 def thdownloadFile(*args):
@@ -256,4 +300,4 @@ def parseMagiskApk(
     return payload_format
 
 if __name__ == '__main__':
-    print(getReleaseList(url=DELTA_MAGISK_API_URL))
+    print(getReleaseList(url=DEFAULT_MAGISK_API_URL))
