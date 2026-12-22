@@ -1,157 +1,122 @@
-# 🧬 Rootium
+# Rootium
 
-### ✨ *Root no-way telephone*
+**Десктопный патчер Android boot-образов** · `Candidate-release v2`
 
-> Инструмент для патчинга boot-образов Android на настольных системах (Windows/Linux/macOS).
+Патчите `boot.img` и recovery-образы с помощью Magisk на Windows, Linux или macOS — рутованный телефон для подготовки образа не нужен.
 
-[![License: GPLv3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Python](https://img.shields.io/badge/Python-3.10%2B-yellow.svg)](https://python.org/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)]()
-[![AI Coded](https://img.shields.io/badge/AI-Coded-7B68EE?style=flat-square&logo=openai&logoColor=white)]()
+[![Version](https://img.shields.io/badge/version-Candidate--release%20v2-2878E8)](https://github.com/DeathLegend-code/Rootium)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://python.org/)
+[![Платформы](https://img.shields.io/badge/платформы-Windows%20%7C%20Linux%20%7C%20macOS-697586)](#установка)
+[![Лицензия](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
----
-
-## 🌍 Языки документации / Documentation Languages
-
-- RU [Русская версия](#русская-версия)
-- EN [English version](#english-version)
+<p align="center">
+  <b>Патчинг Magisk в аккуратном графическом интерфейсе.</b><br>
+  Русский и английский · анимированная заставка и переходы · файловый лог
+</p>
 
 ---
 
-<a id="русская-версия"></a>
-## RU Русская версия
+## Возможности
 
-### 📖 О проекте
+- Патчинг boot и recovery образов с **официальным Magisk** или **KitsuneMagisk Next**.
+- Просмотр релизов и загрузка последнего APK выбранного источника; также можно использовать локальный APK.
+- Архитектуры Android: **arm64**, **arm**, **x86_64**, **x86**.
+- Поддержка современного и старого форматов APK Magisk.
+- Настройки `verity`, принудительного шифрования, `vbmeta`, recovery mode и legacy SAR.
+- Прокси, зеркало GitHub и jsDelivr там, где они поддерживаются источником.
+- Анимированная заставка, плавные переходы между страницами и прогресс операций.
+- Русский и английский языки; темы system, light и dark.
+- Ротация диагностического лога `logs/rootium.log`. Открыть его можно прямо из приложения.
+- Исходный образ не перезаписывается. Результат сохраняется как **`new-boot.img`** в текущей рабочей папке.
 
-**Rootium** — десктопное приложение с графическим интерфейсом для модификации `boot.img` с помощью Magisk. Позволяет выполнять патчинг образов без необходимости использования рутнутого мобильного устройства.
+## Установка
 
-### 🌟 Ключевые возможности
+Нужен **Python 3.10 или новее**.
 
-- 🎯 **Патчинг boot.img**: распаковка, модификация и сборка образов.
-- 📥 **Автозагрузка**: получение актуальной стабильной версии Magisk напрямую с официального репозитория с фильтрацией debug-сборок.
-- 🌐 **Локализация**: русский (по умолчанию) и английский интерфейсы.
-- 🎨 **Интерфейс**: построен на базе библиотеки CustomTkinter.
-- ⚙️ **Конфигурация**: поддержка прокси, зеркал GitHub и опциональное использование Delta Magisk.
-- 📊 **Логирование**: вывод процесса выполнения в реальном времени.
+```bash
+git clone https://github.com/DeathLegend-code/Rootium.git
+cd Rootium
+python -m venv .venv
+```
 
-### 🚀 Установка и запуск
+Активируйте окружение, установите зависимости и запустите программу.
 
-1. **Клонирование репозитория**:
-   ```bash
-   git clone https://github.com/DeathLegend-code/Rootium.git
-   cd Rootium
-   ```
+**Windows (PowerShell)**
 
-2. **Создание виртуального окружения**:
-   ```bash
-   python -m venv venv
-   # Windows:
-   venv\Scripts\activate
-   # Linux/macOS:
-   source venv/bin/activate
-   ```
+```powershell
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python magiskpatcher.py
+```
 
-3. **Установка зависимостей**:
-   ```bash
-   pip install -r requirements.txt
-   ```
+**Linux / macOS**
 
-4. **Запуск**:
-   ```bash
-   python magiskpatcher.py
-   ```
+```bash
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python magiskpatcher.py
+```
 
-### 🦋 Изменения относительно оригинала
+## Как пользоваться
 
-- **Брендинг**: переименование в Rootium, слоган *"Root no-way telephone"*.
-- **Авторство**: поддержка осуществляется командой **deTOKC Group** (Telegram: [@ECEHEH](https://t.me/ECEHEH)).
-- **Лицензия**: смена на **GPLv3** (Исправление лицензии автора с апатч на гпл).
-- **Локализация**: удаление `zh_CN`, добавление `ru_RU` в качестве языка по умолчанию.
-- **Функционал**: добавлена кнопка автоматической загрузки последней стабильной версии Magisk с GitHub API.
-- **UI**: удаление растрового логотипа, замена на текстовый, оптимизация размеров окна (1150×520) и исправление опечаток в коде.
+1. Откройте страницу **«Выбрать и скачать»**.
+2. Выберите **Magisk** или **KitsuneMagisk Next** — список релизов обновится автоматически. Для локального APK используйте папку `prebuilt/`.
+3. Выберите APK и вернитесь на главную страницу.
+4. Укажите исходный boot/recovery образ, архитектуру и параметры патча.
+5. Нажмите **«Начать патч»**. После успеха окно покажет полный путь к `new-boot.img`.
 
-### 📚 Благодарности
+> **Перед прошивкой:** убедитесь, что образ предназначен именно для вашей модели и версии прошивки. Сохраните оригинал и следуйте инструкции для своего устройства.
 
-Проект основан на следующих открытых разработках:
-- [affggh/Magisk_patcher](https://github.com/affggh/Magisk_patcher) — исходная база проекта.
-- [topjohnwu/Magisk](https://github.com/topjohnwu/Magisk) — официальный `magiskboot`.
-- [svoboda18/magiskboot](https://github.com/svoboda18/magiskboot) — порт `magiskboot` для Windows (mingw32).
-- [Tomschimansky/CustomTkinter](https://github.com/Tomschimansky/customtkinter) — библиотека графического интерфейса.
+## О проекте
 
-### ⚖️ Лицензия
+- **Версия:** Candidate-release v2
+- **Автор:** deTOKC Group · [@ECEHEH](https://t.me/ECEHEH)
+- **Лицензия:** [GNU GPL v3.0](LICENSE)
 
-Проект распространяется под лицензией **GNU General Public License v3.0**. Подробности см. в файле [LICENSE](LICENSE).
+### Проекты, на которых основан Rootium
 
----
-
-<a id="english-version"></a>
-## EN English version
-
-### 📖 About
-
-**Rootium** is a desktop GUI utility for patching Android `boot.img` files with Magisk. It allows performing image patching without the need for a rooted mobile device.
-
-### 🌟 Key Features
-
-- 🎯 **Boot image patching**: unpacking, modification, and repacking of images.
-- 📥 **Auto-download**: fetching the latest stable Magisk release directly from the official repository with debug-build filtering.
-- 🌐 **Localization**: Russian (default) and English interfaces.
-- 🎨 **UI**: built on the CustomTkinter library.
-- ⚙️ **Configuration**: proxy support, GitHub mirrors, and optional Delta Magisk usage.
-- 📊 **Logging**: real-time process output.
-
-### 🚀 Installation & Run
-
-1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/DeathLegend-code/Rootium.git
-   cd Rootium
-   ```
-
-2. **Create a virtual environment**:
-   ```bash
-   python -m venv venv
-   # Windows:
-   venv\Scripts\activate
-   # Linux/macOS:
-   source venv/bin/activate
-   ```
-
-3. **Install dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Launch**:
-   ```bash
-   python magiskpatcher.py
-   ```
-
-### 🦋 Changes from Original
-
-- **Branding**: renamed to Rootium, slogan *"Root no-way telephone"*.
-- **Authorship**: maintained by **deTOKC Group** (Telegram: [@ECEHEH](https://t.me/ECEHEH)).
-- **License**: changed to **GPLv3** (Correction of the author's license, with the addition of the GPL.).
-- **Localization**: removed `zh_CN`, added `ru_RU` as the default language.
-- **Features**: added a button for automatic download of the latest stable Magisk version via GitHub API.
-- **UI**: removed raster logo, replaced with text, optimized window size (1150×520), and fixed code typos.
-
-### 📚 Acknowledgments
-
-This project is based on the following open-source developments:
-- [affggh/Magisk_patcher](https://github.com/affggh/Magisk_patcher) — original project base.
-- [topjohnwu/Magisk](https://github.com/topjohnwu/Magisk) — official `magiskboot`.
-- [svoboda18/magiskboot](https://github.com/svoboda18/magiskboot) — `magiskboot` port for Windows (mingw32).
-- [Tomschimansky/CustomTkinter](https://github.com/Tomschimansky/customtkinter) — GUI library.
-
-### ⚖️ License
-
-This project is distributed under the **GNU General Public License v3.0**. See the [LICENSE](LICENSE) file for details.
+- [topjohnwu/Magisk](https://github.com/topjohnwu/Magisk)
+- [Jordan231111/KitsuneMagisk](https://github.com/Jordan231111/KitsuneMagisk)
+- [affggh/Magisk_patcher](https://github.com/affggh/Magisk_patcher)
+- [svoboda18/magiskboot](https://github.com/svoboda18/magiskboot)
+- [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter)
 
 ---
 
-<div align="center">
-  
-**deTOKC Group** | *Root no-way telephone* 🚀
+## English
 
-</div>
+**Rootium** is a desktop GUI for patching Android boot and recovery images with Magisk. It runs on Windows, Linux, and macOS; a rooted phone is not required to prepare an image.
+
+### Features
+
+- Official Magisk and KitsuneMagisk Next release sources, plus local APK support.
+- arm64, arm, x86_64, and x86; modern and legacy Magisk APK payloads.
+- Options for verity, force encryption, vbmeta, recovery mode, and legacy SAR.
+- Optional proxy, GitHub mirror, and jsDelivr acceleration where supported.
+- Animated startup, smooth page transitions, and operation progress.
+- Russian and English interface with system, light, and dark themes.
+- Rotating diagnostics at `logs/rootium.log`.
+- The source image is not overwritten. Output is **`new-boot.img`** in the current working directory.
+
+### Install and run
+
+Use Python 3.10 or newer:
+
+```bash
+git clone https://github.com/DeathLegend-code/Rootium.git
+cd Rootium
+python -m venv .venv
+```
+
+On Windows, activate with `.\.venv\Scripts\Activate.ps1`; on Linux/macOS, use `source .venv/bin/activate`. Then run:
+
+```bash
+python -m pip install -r requirements.txt
+python magiskpatcher.py
+```
+
+Choose a release source on **Select and Download**, select an APK, pick the input image and options, then start patching. Rootium displays the full output path when the patch succeeds.
+
+**Version:** Candidate-release v2 · **Maintainer:** deTOKC Group · **License:** [GPL-3.0](LICENSE)
+
+Always verify that an image matches your exact device and firmware before flashing it.
